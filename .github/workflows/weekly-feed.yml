@@ -1,0 +1,35 @@
+name: Weekly MOT-O feed
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 1'
+      timezone: Europe/Kyiv
+  push:
+    branches: [main]
+    paths: ['.github/workflows/weekly-feed.yml', 'mot_o.py', 'source-urls.txt']
+permissions:
+  contents: write
+concurrency:
+  group: mot-o-feed
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v
+      - name: Fetch and validate all configured offers
+        run: python mot_o.py --strict-feed --url-file source-urls.txt --limit 200 --out "$RUNNER_TEMP/mot-o"
+      - name: Publish verified XML
+        run: |
+          test -s "$RUNNER_TEMP/mot-o/products.xml"
+          cp "$RUNNER_TEMP/mot-o/products.xml" products.xml
+          git add -- products.xml
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update MOT-O XML feed'
+          git push origin HEAD:main
